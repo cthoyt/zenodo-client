@@ -8,6 +8,7 @@ from .api import (
     download_zenodo_latest,
     ensure_zenodo,
     publish_zenodo,
+    update_metadata_zenodo,
     update_zenodo,
 )
 from .struct import (
@@ -35,5 +36,6 @@ __all__ = [
     "download_zenodo_latest",
     "ensure_zenodo",
     "publish_zenodo",
+    "update_metadata_zenodo",
     "update_zenodo",
 ]

@@ -26,6 +26,7 @@ __all__ = [
     "download_zenodo_latest",
     "ensure_zenodo",
     "publish_zenodo",
+    "update_metadata_zenodo",
     "update_zenodo",
 ]
 
@@ -63,6 +64,20 @@ def update_zenodo(
 ) -> requests.Response:
     """Update a Zenodo record."""
     return Zenodo(**kwargs).update(deposition_id, paths, publish=publish)
+
+
+def update_metadata_zenodo(
+    deposition_id: str, data: Data, *, publish: bool = True, **kwargs: Any
+) -> requests.Response:
+    """Update the metadata of a Zenodo record.
+
+    :param deposition_id: The identifier of the deposition on Zenodo
+    :param data: The metadata to update
+    :param publish: Publish the deposition after the update (default: True)
+    :param kwargs: Additional arguments (e.g., sandbox, access_token)
+    :return: The response from the Zenodo API
+    """
+    return Zenodo(**kwargs).update_metadata(deposition_id, data, publish=publish)
 
 
 def publish_zenodo(deposition_id: str, *, sleep: bool = True, **kwargs: Any) -> requests.Response:
@@ -229,6 +244,52 @@ class Zenodo:
         :returns: The response JSON from the Zenodo API
         """
         return self._action(deposition_id=deposition_id, action="newversion", sleep=sleep)
+
+    def update_metadata(
+        self, deposition_id: str, data: Data, *, publish: bool = True
+    ) -> requests.Response:
+        """Update metadata of a record without changing files.
+
+        :param deposition_id: The identifier of the deposition on Zenodo.
+        :param data: The metadata to update.
+        :param publish: Publish the deposition after the update (default: True).
+        :return: The response JSON from the Zenodo API
+        """
+        if isinstance(data, Metadata):
+            logger.debug("serializing metadata")
+            data = {
+                "metadata": {
+                    key: value for key, value in data.model_dump(exclude_none=True).items() if value
+                },
+            }
+
+        # Get current metadata
+        res = self._get_deposition(deposition_id)
+        deposition_data = res.json()
+
+        # Enter edit mode if needed (for published depositions)
+        if deposition_data["submitted"] and deposition_data["state"] != "inprogress":
+            res = self.edit(deposition_id)
+            res.raise_for_status()
+            deposition_data = res.json()
+
+        # Merge metadata (new values override existing)
+        deposition_data = deposition_data | data
+
+        # Update the deposition metadata
+        res = requests.put(
+            f"{self.depositions_base}/{deposition_id}",
+            json=deposition_data,
+            params={"access_token": self.access_token},
+            timeout=15,
+            headers=HEADERS,
+        )
+        res.raise_for_status()
+
+        if not publish:
+            return res
+
+        return self.publish(deposition_id)
 
     def _action(
         self,
